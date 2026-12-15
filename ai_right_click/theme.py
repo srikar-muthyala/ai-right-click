@@ -378,15 +378,16 @@ class SlimScrollbar(tk.Canvas):
 _INLINE_TOKEN_RE = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`)")
 
 
-def render_markdown_into_text(widget: tk.Text, content: str) -> None:
-    """Render lightweight bold/code/bullet formatting into a read-only tk.Text widget."""
-    widget.configure(state="normal")
-    widget.delete("1.0", "end")
-
+def _configure_text_tags(widget: tk.Text) -> None:
     widget.tag_configure("heading", font=("Segoe UI", 10, "bold"), foreground=PALETTE["text"], spacing1=6, spacing3=3)
     widget.tag_configure("bold", font=("Segoe UI", 9, "bold"), foreground=PALETTE["text"])
     widget.tag_configure("code", font=("Consolas", 9), foreground="#e4e4e7", background="#09090b")
+    widget.tag_configure("muted", font=("Segoe UI", 8, "italic"), foreground=PALETTE["text_muted"])
 
+
+def append_markdown_lines(widget: tk.Text, content: str) -> None:
+    """Append lightweight bold/code/bullet formatting to a tk.Text widget."""
+    _configure_text_tags(widget)
     lines = content.splitlines()
     for i, raw in enumerate(lines):
         line = raw
@@ -410,5 +411,79 @@ def render_markdown_into_text(widget: tk.Text, content: str) -> None:
                 widget.insert("end", line[pos:])
         if i + 1 < len(lines):
             widget.insert("end", "\n")
+
+
+def render_markdown_into_text(widget: tk.Text, content: str) -> None:
+    """Render lightweight bold/code/bullet formatting into a read-only tk.Text widget."""
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    append_markdown_lines(widget, content)
+    widget.configure(state="disabled")
+
+
+def insert_user_bubble(widget: tk.Text, message: str, row_width: int = 456) -> None:
+    """Embed a snug, anti-aliased rounded right-aligned user bubble inside tk.Text."""
+    max_text_w = max(180, min(350, row_width - 96))
+    cv = tk.Canvas(widget, bg=PALETTE["bg_card"], highlightthickness=0, bd=0)
+
+    txt_id = cv.create_text(
+        14,
+        9,
+        text=message.strip(),
+        anchor="nw",
+        width=max_text_w,
+        fill=PALETTE["text"],
+        font=("Segoe UI", 9),
+    )
+    bbox = cv.bbox(txt_id) or (14, 9, 80, 25)
+    bubble_w = max(60, (bbox[2] - bbox[0]) + 28)
+    bubble_h = max(34, (bbox[3] - bbox[1]) + 18)
+
+    img = make_rounded_image(
+        bubble_w,
+        bubble_h,
+        radius=12,
+        fill_hex="#24242b",
+        border_hex="#363640",
+        outer_bg_hex=PALETTE["bg_card"],
+        master=widget,
+    )
+    imgs: list = getattr(widget, "_bubble_imgs", [])
+    imgs.append(img)
+    widget._bubble_imgs = imgs  # type: ignore[attr-defined]
+
+    cv.configure(width=bubble_w, height=bubble_h)
+    bg_id = cv.create_image(0, 0, anchor="nw", image=img)
+    cv.tag_lower(bg_id, txt_id)
+
+    def _forward_wheel(e: tk.Event) -> str:
+        widget.yview_scroll(int(-1 * (e.delta / 120)), "units")
+        return "break"
+
+    cv.bind("<MouseWheel>", _forward_wheel)
+
+    widget.tag_configure("user_row", justify="right", rmargin=6)
+    start_idx = widget.index("end-1c")
+    widget.window_create("end", window=cv, padx=2, pady=6)
+    end_idx = widget.index("end-1c")
+    widget.tag_add("user_row", start_idx, end_idx)
+
+
+def render_chat_transcript(widget: tk.Text, turns: list[tuple[str | None, str]], row_width: int = 456) -> None:
+    """Render multi-turn chat history with distinct user bubbles and AI markdown replies."""
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget._bubble_imgs = []  # type: ignore[attr-defined]
+
+    for idx, (user_msg, ai_markdown) in enumerate(turns):
+        if user_msg:
+            if idx > 0:
+                widget.insert("end", "\n")
+            insert_user_bubble(widget, user_msg, row_width=row_width)
+            widget.insert("end", "\n\n")
+        if ai_markdown:
+            append_markdown_lines(widget, ai_markdown)
+            if idx + 1 < len(turns):
+                widget.insert("end", "\n")
 
     widget.configure(state="disabled")

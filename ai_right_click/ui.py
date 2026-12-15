@@ -21,9 +21,10 @@ from .theme import (
     animate_window_in,
     animate_window_out,
     apply_rounded_window_shape,
+    insert_user_bubble,
     lerp_hex,
     make_rounded_image,
-    render_markdown_into_text,
+    render_chat_transcript,
 )
 
 ACTION_ICONS = {
@@ -618,6 +619,7 @@ class AIRightClickApp:
         win._img_refs = []  # type: ignore[attr-defined]
         win._status_var = None  # type: ignore[attr-defined]
         win._followup_entry = None  # type: ignore[attr-defined]
+        win._txt = None  # type: ignore[attr-defined]
 
         # Smooth shimmer bar loading indicator
         load_card = tk.Frame(body, bg=PALETTE["bg_card"], padx=14, pady=14)
@@ -781,8 +783,17 @@ class AIRightClickApp:
             q = fu_var.get().strip()
             if not q or q == fu_placeholder:
                 return
+            fu_entry.delete(0, "end")
             fu_entry.configure(state="disabled")
-            status_var.set(f"Thinking about: {q[:50]}...")
+            txt_widget = getattr(win, "_txt", None)
+            if txt_widget is not None and txt_widget.winfo_exists():
+                txt_widget.configure(state="normal")
+                txt_widget.insert("end", "\n")
+                insert_user_bubble(txt_widget, q, row_width=max(320, txt_widget.winfo_width() - 24))
+                txt_widget.insert("end", "\n\nThinking...", ("muted",))
+                txt_widget.configure(state="disabled")
+                txt_widget.see("end")
+            status_var.set("Thinking...")
             self._launch_followup(win, ctx, q)
 
         fu_entry.bind("<FocusIn>", _clear_fu_placeholder)
@@ -889,21 +900,18 @@ class AIRightClickApp:
         txt.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y", padx=(0, 2))
         txt.pack(side="left", fill="both", expand=True)
+        win._txt = txt  # type: ignore[attr-defined]
 
-        if len(transcript) <= 1:
-            body_sections = [result.explanation.strip()]
-            if result.solution.strip():
-                body_sections.append(f"\n### Recommended Fix\n{result.solution.strip()}")
-            render_markdown_into_text(txt, "\n".join(s for s in body_sections if s))
-        else:
-            turns_md: list[str] = []
-            for idx, (q_text, item_res) in enumerate(transcript):
-                if idx > 0:
-                    turns_md.append(f"\n### You: {q_text}")
-                turns_md.append(item_res.explanation.strip())
-                if item_res.solution.strip():
-                    turns_md.append(f"\n### Recommended Fix\n{item_res.solution.strip()}")
-            render_markdown_into_text(txt, "\n".join(s for s in turns_md if s))
+        turns_data: list[tuple[str | None, str]] = []
+        for idx, (q_text, item_res) in enumerate(transcript):
+            sections = [item_res.explanation.strip()]
+            if item_res.solution.strip():
+                sections.append(f"\n### Recommended Fix\n{item_res.solution.strip()}")
+            ai_md = "\n".join(s for s in sections if s)
+            turns_data.append((q_text if idx > 0 else None, ai_md))
+
+        render_chat_transcript(txt, turns_data, row_width=456)
+        if len(transcript) > 1:
             txt.see("end")
 
         full_copy = "\n".join(p for p in [result.explanation.strip(), result.solution.strip(), snippet] if p)

@@ -27,7 +27,7 @@ from ai_right_click.startup import (
     launch_silent,
     toggle_startup,
 )
-from ai_right_click.theme import SlimScrollbar, lerp_hex, make_rounded_image, render_markdown_into_text
+from ai_right_click.theme import SlimScrollbar, lerp_hex, make_rounded_image, render_chat_transcript, render_markdown_into_text
 from ai_right_click.ui import AIRightClickApp
 
 
@@ -240,6 +240,7 @@ class LiveHookAndUISmokeTests(unittest.TestCase):
         )
         self.assertEqual(len(popup._history), 2)
         self.assertIsNotNone(popup._followup_entry)
+        self.assertGreater(len(popup._txt.window_names()), 0)
         app.root.update()
         app.root.after(200, app.quit)
         app.start()
@@ -269,6 +270,10 @@ class LiveHookAndUISmokeTests(unittest.TestCase):
             self.assertEqual(len(sb.find_all()), 0)
             sb.set(0.0, 0.5)
             self.assertGreater(len(sb.find_all()), 0)
+
+            render_chat_transcript(txt, [(None, "Initial answer"), ("Follow up question", "Second answer")])
+            self.assertEqual(len(txt.window_names()), 1)
+            self.assertIn("Second answer", txt.get("1.0", "end-1c"))
         finally:
             root.destroy()
 
